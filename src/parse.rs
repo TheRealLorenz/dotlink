@@ -75,3 +75,116 @@ pub type PresetsInner = HashMap<String, Vec<Entry>>;
 pub struct Presets {
     pub presets: PresetsInner,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::File;
+
+    fn setup_ctx() -> (tempfile::TempDir, Context, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let dst = dir.path().join("dst");
+        std::fs::create_dir_all(&dst).unwrap();
+        let ctx = Context::new(dir.path());
+        (dir, ctx, dst)
+    }
+
+    #[test]
+    fn entry_apply_single_file() {
+        let (dir, ctx, dst) = setup_ctx();
+        File::create(dir.path().join("foo")).unwrap();
+        let entry = Entry {
+            names: IntoVec::Single("foo".to_string()),
+            to: dst.to_string_lossy().to_string(),
+            rename: None,
+        };
+        assert!(entry.apply(&ctx).is_ok());
+        assert!(dst.join("foo").is_symlink());
+    }
+
+    #[test]
+    fn entry_apply_multiple_files() {
+        let (dir, ctx, dst) = setup_ctx();
+        File::create(dir.path().join("a")).unwrap();
+        File::create(dir.path().join("b")).unwrap();
+        let entry = Entry {
+            names: IntoVec::Multiple(vec!["a".to_string(), "b".to_string()]),
+            to: dst.to_string_lossy().to_string(),
+            rename: None,
+        };
+        assert!(entry.apply(&ctx).is_ok());
+        assert!(dst.join("a").is_symlink());
+        assert!(dst.join("b").is_symlink());
+    }
+
+    #[test]
+    fn entry_apply_with_rename() {
+        let (dir, ctx, dst) = setup_ctx();
+        File::create(dir.path().join("rc.zsh")).unwrap();
+        let entry = Entry {
+            names: IntoVec::Single("rc.zsh".to_string()),
+            to: dst.to_string_lossy().to_string(),
+            rename: Some(IntoVec::Single(".zshrc".to_string())),
+        };
+        assert!(entry.apply(&ctx).is_ok());
+        assert!(dst.join(".zshrc").is_symlink());
+    }
+
+    #[test]
+    fn entry_apply_multiple_with_rename_vec() {
+        let (dir, ctx, dst) = setup_ctx();
+        File::create(dir.path().join("a")).unwrap();
+        File::create(dir.path().join("b")).unwrap();
+        let entry = Entry {
+            names: IntoVec::Multiple(vec!["a".to_string(), "b".to_string()]),
+            to: dst.to_string_lossy().to_string(),
+            rename: Some(IntoVec::Multiple(vec![".a".to_string(), ".b".to_string()])),
+        };
+        assert!(entry.apply(&ctx).is_ok());
+        assert!(dst.join(".a").is_symlink());
+        assert!(dst.join(".b").is_symlink());
+    }
+
+    #[test]
+    fn entry_apply_rename_length_mismatch() {
+        let (dir, ctx, dst) = setup_ctx();
+        File::create(dir.path().join("a")).unwrap();
+        File::create(dir.path().join("b")).unwrap();
+        let entry = Entry {
+            names: IntoVec::Multiple(vec!["a".to_string(), "b".to_string()]),
+            to: dst.to_string_lossy().to_string(),
+            rename: Some(IntoVec::Single(".a".to_string())),
+        };
+        assert!(entry.apply(&ctx).is_err());
+    }
+
+    #[test]
+    fn presets_deserialize_from_toml() {
+        let toml_str = r#"
+[presets]
+default = [
+  { names = ["zsh", "foot"], to = "~/.config" },
+  { names = "tmux.conf", to = "~/", rename = [".tmux.conf"] },
+]
+"#;
+        let presets: Presets = toml::from_str(toml_str).unwrap();
+        assert!(presets.presets.contains_key("default"));
+        let entries = &presets.presets["default"];
+        assert_eq!(entries.len(), 2);
+    }
+
+    #[test]
+    fn presets_deserialize_single_name_string() {
+        let toml_str = r#"
+[presets]
+default = [
+  { names = "tmux.conf", to = "~/", rename = ".tmux.conf" },
+]
+"#;
+        let presets: Presets = toml::from_str(toml_str).unwrap();
+        let entries = &presets.presets["default"];
+        assert_eq!(entries.len(), 1);
+        assert!(matches!(entries[0].names, IntoVec::Single(_)));
+        assert!(matches!(entries[0].rename, Some(IntoVec::Single(_))));
+    }
+}
