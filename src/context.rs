@@ -1,14 +1,14 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-pub struct Context<'a> {
-    pub pwd: &'a Path,
+pub struct Context {
+    pub pwd: PathBuf,
     pub dry_run: bool,
 }
 
-impl<'a> Context<'a> {
-    pub fn new(pwd: &'a Path) -> Self {
+impl Context {
+    pub fn new<P: AsRef<Path>>(pwd: P) -> Self {
         Context {
-            pwd,
+            pwd: pwd.as_ref().to_path_buf(),
             dry_run: false,
         }
     }

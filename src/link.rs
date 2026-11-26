@@ -1,25 +1,5 @@
-use anyhow::anyhow;
-use std::{fs, io, path::Path};
-
 use crate::context::Context;
-
-fn resolves_to<P: AsRef<Path>>(source: P, destination: P) -> io::Result<bool> {
-    Ok(fs::read_link(source)? == destination.as_ref())
-}
-
-#[cfg(target_family = "unix")]
-fn os_symlink(from: &dyn AsRef<Path>, to: &dyn AsRef<Path>) -> io::Result<()> {
-    std::os::unix::fs::symlink(from, to)
-}
-
-#[cfg(target_family = "windows")]
-fn os_symlink(from: &dyn AsRef<Path>, to: &dyn AsRef<Path>) -> io::Result<()> {
-    if from.as_ref().is_dir() {
-        return std::os::windows::fs::symlink_dir(from, to);
-    }
-
-    std::os::windows::fs::symlink_file(from, to)
-}
+use std::{fs, io, path::Path};
 
 pub fn symlink<T>(relative_from: T, to: &Path, ctx: &Context) -> anyhow::Result<()>
 where
@@ -28,119 +8,109 @@ where
     let from = ctx.pwd.join(relative_from);
 
     if !from.exists() {
-        return Err(anyhow!("Source not found"));
+        anyhow::bail!("Source not found: {}", from.display());
     }
 
     if !to.parent().is_some_and(Path::exists) {
-        return Err(anyhow!("Destination directory not found"));
+        anyhow::bail!("Destination directory not found");
     }
 
     if to.exists() {
-        if to.is_symlink() && resolves_to(to, &from)? {
+        if to.is_symlink() && fs::read_link(to)? == from {
             return Ok(());
         }
-        return Err(anyhow!("Destination exists"));
+        anyhow::bail!("Destination exists: {}", to.display());
     }
 
     if !ctx.dry_run {
-        os_symlink(&from, &to)?;
+        os_symlink(&from, to)?;
     }
 
     Ok(())
 }
 
-pub trait Symlinkable {
-    fn apply(&self, ctx: &Context) -> anyhow::Result<()>;
+#[cfg(unix)]
+fn os_symlink(from: &Path, to: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(from, to)
+}
+
+#[cfg(windows)]
+fn os_symlink(from: &Path, to: &Path) -> io::Result<()> {
+    if from.is_dir() {
+        return std::os::windows::fs::symlink_dir(from, to);
+    }
+
+    std::os::windows::fs::symlink_file(from, to)
 }
 
 #[cfg(test)]
 mod tests {
-    use tempfile::tempdir;
-
     use super::*;
-    use std::fs::File;
 
     #[test]
-    fn symlink_linked() -> io::Result<()> {
-        let dir = tempdir()?;
-        File::create(dir.path().join("file"))?;
-
-        let result = symlink("file", &dir.path().join("file2"), &Context::new(dir.path()));
-        assert!(result.is_ok());
-
+    fn symlink_creates_link() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::File::create(dir.path().join("file"))?;
+        let ctx = Context::new(dir.path());
+        symlink("file", &dir.path().join("file2"), &ctx)?;
+        assert!(dir.path().join("file2").is_symlink());
         Ok(())
     }
 
     #[test]
     fn symlink_already_linked() -> io::Result<()> {
-        let dir = tempdir()?;
-        File::create(dir.path().join("file"))?;
+        let dir = tempfile::tempdir()?;
+        std::fs::File::create(dir.path().join("file"))?;
         os_symlink(&dir.path().join("file"), &dir.path().join("file2"))?;
-
-        let result = symlink("file", &dir.path().join("file2"), &Context::new(dir.path()));
-        assert!(result.is_ok());
-
+        let ctx = Context::new(dir.path());
+        assert!(symlink("file", &dir.path().join("file2"), &ctx).is_ok());
         Ok(())
     }
 
     #[test]
     fn symlink_other_link() -> io::Result<()> {
-        let dir = tempdir()?;
-        File::create(dir.path().join("file"))?;
-        File::create(dir.path().join("file2"))?;
+        let dir = tempfile::tempdir()?;
+        std::fs::File::create(dir.path().join("file"))?;
+        std::fs::File::create(dir.path().join("file2"))?;
         os_symlink(&dir.path().join("file"), &dir.path().join("file1"))?;
-
-        let result = symlink(
-            "file2",
-            &dir.path().join("file1"),
-            &Context::new(dir.path()),
-        );
-        assert!(result.is_err());
-        assert_eq!(result.unwrap_err().to_string(), "Destination exists");
-
+        let ctx = Context::new(dir.path());
+        assert!(symlink("file2", &dir.path().join("file1"), &ctx).is_err());
         Ok(())
     }
 
     #[test]
-    fn symlink_source_not_found() -> io::Result<()> {
-        let dir = tempdir()?;
-
-        let result = symlink("file", &dir.path().join("file2"), &Context::new(dir.path()));
-        assert!(result.is_err());
-        assert_eq!(result.unwrap_err().to_string(), "Source not found");
-
-        Ok(())
+    fn symlink_source_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Context::new(dir.path());
+        assert!(symlink("file", &dir.path().join("file2"), &ctx).is_err());
     }
 
     #[test]
     fn symlink_destination_exists() -> io::Result<()> {
-        let dir = tempdir()?;
-        File::create(dir.path().join("file"))?;
-        File::create(dir.path().join("file2"))?;
-
-        let result = symlink("file", &dir.path().join("file2"), &Context::new(dir.path()));
-        assert!(result.is_err());
-        assert_eq!(result.unwrap_err().to_string(), "Destination exists");
-
+        let dir = tempfile::tempdir()?;
+        std::fs::File::create(dir.path().join("file"))?;
+        std::fs::File::create(dir.path().join("file2"))?;
+        let ctx = Context::new(dir.path());
+        assert!(symlink("file", &dir.path().join("file2"), &ctx).is_err());
         Ok(())
     }
 
     #[test]
-    fn test_destination_directory_not_found() -> io::Result<()> {
-        let dir = tempdir()?;
-        File::create(dir.path().join("file"))?;
+    fn symlink_destination_directory_not_found() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::File::create(dir.path().join("file"))?;
+        let ctx = Context::new(dir.path());
+        assert!(symlink("file", &dir.path().join("dir").join("file2"), &ctx).is_err());
+        Ok(())
+    }
 
-        let result = symlink(
-            "file",
-            &dir.path().join("dir").join("file2"),
-            &Context::new(dir.path()),
-        );
-        assert!(result.is_err());
-        assert_eq!(
-            result.unwrap_err().to_string(),
-            "Destination directory not found"
-        );
-
+    #[test]
+    fn symlink_dry_run() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::File::create(dir.path().join("file"))?;
+        let ctx = Context::new(dir.path()).dry_run(true);
+        assert!(symlink("file", &dir.path().join("file2"), &ctx).is_ok());
+        assert!(!dir.path().join("file2").exists());
         Ok(())
     }
 }

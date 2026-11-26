@@ -1,18 +1,17 @@
-[[default]]
+[[presets.default]]
 names = ["zsh", "foot", "sway", "mako"]
 to = "~/.config"
 
-[[default]]
-name = "tmux.conf"
+[[presets.default]]
+names = "tmux.conf"
 to = "~/"
 rename = ".tmux.conf"
 
-
-[[macOS]]
+[[presets.macOS]]
 names = ["zsh", "foot"]
 to = "~/.config"
 
-[[macOS]]
-name = "tmux.conf"
+[[presets.macOS]]
+names = "tmux.conf"
 to = "~/"
 rename = ".tmux.conf"

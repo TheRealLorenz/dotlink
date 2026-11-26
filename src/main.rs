@@ -5,14 +5,12 @@ use clap::Parser;
 
 use colored::Colorize;
 use context::Context;
-use link::Symlinkable;
 use parse::Presets;
 
 mod context;
 mod expand;
 mod link;
 mod parse;
-mod print;
 
 #[derive(Parser, Debug)]
 struct Args {
@@ -42,21 +40,24 @@ fn try_main() -> anyhow::Result<()> {
     println!("Args: {args:?}");
 
     let pwd = match args.path {
-        Some(path) => expand::path(path)?,
+        Some(path) => expand::tilde(path)?.canonicalize()?,
         None => env::current_dir()?,
     };
 
     let ctx = Context::new(&pwd).dry_run(args.dry_run);
-    let config_file = args.file.unwrap_or(pwd.join("dotlink.toml"));
+    let config_file = match args.file {
+        Some(p) => expand::tilde(p)?,
+        None => pwd.join("dotlink.toml"),
+    };
 
     let presets = toml::from_str::<Presets>(&fs::read_to_string(config_file)?)?;
 
     if args.list {
-        if presets.is_empty() {
+        if presets.presets.is_empty() {
             return Err(anyhow!("No available presets"));
         }
         println!("Availabile presets:");
-        for value in presets.keys() {
+        for value in presets.presets.keys() {
             println!("  - {value}");
         }
 
@@ -64,6 +65,7 @@ fn try_main() -> anyhow::Result<()> {
     }
 
     let preset = presets
+        .presets
         .get(&args.preset)
         .ok_or(anyhow!("Preset not found '{}'", args.preset))?;
 

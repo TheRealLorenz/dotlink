@@ -13,7 +13,3 @@ pub fn tilde<P: AsRef<Path>>(path: P) -> anyhow::Result<PathBuf> {
 
     Ok(path)
 }
-
-pub fn path<P: AsRef<Path>>(path: P) -> anyhow::Result<PathBuf> {
-    Ok(tilde(path)?.canonicalize()?)
-}

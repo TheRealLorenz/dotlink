@@ -32,31 +32,26 @@ dotlink relies on a config file, named `dotlink.toml`.
 
 In the config file you can specify multiple presets, where every presets is a vector of entries.
 
-Presets are top level keys of the config file.
+Presets are top level keys of the config file, written as `[[presets.preset_name]]`.
 
-There are two types of entries:
+There is one type of entry:
 
-- Simple entries:
 ```toml
-[[preset_name]]
-name = 'foo'                        # File name
-to = '/path/to/destination'         # Destination directory
-rename = 'foo2'                     # Link name (optional, defaults to the file name)
+[[presets.preset_name]]
+names = ['foo']                       # File name (or a list of file names)
+to = '/path/to/destination'           # Destination directory
+rename = 'foo2'                       # Link name (optional, defaults to the file name)
+                                      # If `names` is a list, `rename` must be a list of the same length.
 ```
 
-- Multiple entries:
-```toml
-[[preset_name]]
-names = [ 'foo', 'bar', 'baz' ]         # Multiple file names
-to = '/path/to/destination/'            # Destination directory
-```
+`names` accepts either a single string or a list of strings. `rename` is optional and, when given, must have the same number of entries as `names`, mapping positionally.
 
-The program then simply symlinks every file specified by `name` or `names` to the corresponding `to`.
+The program then simply symlinks every file specified by `names` to the corresponding `to`, using `rename` as the link name when provided.
 
 ### Presets example
 
 ```toml
-[[linux-wayland]]
+[[presets.linux-wayland]]
 names = [
   'sway',
   'sov',
@@ -66,17 +61,17 @@ names = [
 ]
 to = '~/.config'
 
-[[linux-wayland]]
-name = 'rc.zsh'
+[[presets.linux-wayland]]
+names = 'rc.zsh'
 to = '~/'
 rename = '.zshrc'
 
-[[linux-wayland]]
-name = 'tmux.conf'
+[[presets.linux-wayland]]
+names = 'tmux.conf'
 to = '~/'
 rename = '.tmux.conf'
 
-[[linux-xorg]]
+[[presets.linux-xorg]]
 names = [
   'i3',
   'polybar',
@@ -85,37 +80,37 @@ names = [
 ]
 to = '~/.config'
 
-[[linux-xorg]]
-name = 'rc.zsh'
+[[presets.linux-xorg]]
+names = 'rc.zsh'
 to = '~/'
 rename = '.zshrc'
 
-[[linux-xorg]]
-name = 'tmux.conf'
+[[presets.linux-xorg]]
+names = 'tmux.conf'
 to = '~/'
 rename = '.tmux.conf' 
 
-[[server]]
-name = 'tmux.conf'
+[[presets.server]]
+names = 'tmux.conf'
 to = '~/'
 rename = '.tmux.conf'
 
-[[macOS]]
-name = 'zsh'
+[[presets.macOS]]
+names = 'zsh'
 to = '~/.config'
 
-[[macOS]]
-name = 'rc.zsh'
+[[presets.macOS]]
+names = 'rc.zsh'
 to = '~/'
 rename = '.zshrc'
 
-[[macOS]]
-name = 'tmux.conf'
+[[presets.macOS]]
+names = 'tmux.conf'
 to = '~/'
 rename = '.tmux.conf'
 
-[[macOS]]
-name = 'nushell'
+[[presets.macOS]]
+names = 'nushell'
 to = '~/Application Support'
 
 ```
